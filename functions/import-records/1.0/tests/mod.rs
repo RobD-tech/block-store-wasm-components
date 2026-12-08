@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use bindings::betty_blocks_types::data_api::data_api::HelperContext;
 use bindings::betty_blocks_types::types::types::{BettyModel, BettyPropertyPath};
 use bindings::exports::betty_blocks::import_records::import_records::{
-    ColumnCheck, Delimiter, FileType, ImportResult,
+    BettyFlatOutput, ColumnCheck, Delimiter, FileType,
 };
 use serde_json::{Value, json};
 use wasmtime_testing_helper::http::hyper;
@@ -31,7 +31,7 @@ fn helper_context() -> HelperContext {
 }
 
 struct Run {
-    result: Result<ImportResult, String>,
+    result: Result<BettyFlatOutput, String>,
     requests: Vec<(String, Value)>,
 }
 

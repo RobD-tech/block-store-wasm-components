@@ -28,7 +28,7 @@ mod read;
 use crate::bindings::betty_blocks_types::data_api::data_api::{HelperContext, request};
 use crate::bindings::betty_blocks_types::types::types::{BettyModel, BettyValue};
 use crate::bindings::exports::betty_blocks::import_records::import_records::{
-    BettyPropertyPath, ColumnCheck as WitColumnCheck, Delimiter, FileType, Guest, ImportResult,
+    BettyFlatOutput, BettyPropertyPath, ColumnCheck as WitColumnCheck, Delimiter, FileType, Guest,
     JsonString,
 };
 use crate::import::{ColumnCheck, Options, Outcome, Params, UniqueProperty};
@@ -50,7 +50,7 @@ impl Guest for ImportRecords {
         unique_property: Option<Vec<BettyPropertyPath>>,
         update_mapping: JsonString,
         column_check: WitColumnCheck,
-    ) -> Result<ImportResult, String> {
+    ) -> Result<BettyFlatOutput, String> {
         let url = download::file_url(&file)?;
         let unique_path = unique_property.unwrap_or_default();
         let names: Vec<&str> = unique_path.iter().map(|p| p.name.as_str()).collect();
@@ -96,13 +96,13 @@ impl Guest for ImportRecords {
             request(&helper_context, query, variables)
         })?;
         Ok(match outcome {
-            Outcome::Imported(summary) => ImportResult {
+            Outcome::Imported(summary) => BettyFlatOutput {
                 result: summary.text(),
                 column_errors: String::new(),
             },
             // Not an error: a failed step cannot be caught in an action, an output can be checked.
             // Result stays the summary of what was written: nothing.
-            Outcome::ColumnMismatch(message) => ImportResult {
+            Outcome::ColumnMismatch(message) => BettyFlatOutput {
                 result: import::Summary::default().text(),
                 column_errors: message,
             },

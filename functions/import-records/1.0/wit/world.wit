@@ -35,8 +35,10 @@ interface import-records {
     }
 
     // The outputs: field names match the Output option names in function.json. Plain strings,
-    // never option<string> (an option in an output fails at execution).
-    record import-result {
+    // never option<string> (an option in an output fails at execution). The record name
+    // `betty-flat-output` makes wit-ui-generator, which matches it by name, give each field its
+    // own output (as in prompt-call), instead of one opaque object.
+    record betty-flat-output {
         // The summary of what was written (all zero when the columns do not match).
         %result: string,
         // Empty when the columns match. Otherwise a message for the user; nothing was imported.
@@ -63,7 +65,7 @@ interface import-records {
         unique-property: option<list<betty-property-path>>,
         update-mapping: json-string,
         column-check: column-check,
-    ) -> result<import-result, string>;
+    ) -> result<betty-flat-output, string>;
 }
 
 world import-records-world {

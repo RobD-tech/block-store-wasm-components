@@ -185,7 +185,7 @@ Not yet run on a canvas:
 
 - The lookup sorted by id (`sort: { field: id, order: ASC }`), and deduplication timing with
   requests of 10,000.
-- **The Column check and its two outputs** (record return `import-result` with `result` and
+- **The Column check and its two outputs** (record return `betty-flat-output` with `result` and
   `column-errors`, the first written `%result` in the WIT because `result` is a WIT keyword): that
   both bind on the canvas, and that a Condition step on an empty Column errors works.
 - **Belongs-to relations**: a plain id, and `{}` for no match, as in the ActionsJS step.
