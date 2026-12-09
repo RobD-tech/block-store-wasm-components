@@ -3,15 +3,15 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use waki::Client;
+use wstd::http::{BodyExt, Client, Request};
 
 const MAX_REDIRECTS: usize = 5;
 /// Larger files are refused before they fill the component's memory. The rows of a file this size
 /// take minutes to write, close to the time an action may run.
 const MAX_FILE_BYTES: usize = 100 * 1024 * 1024;
-/// A server that does not answer fails the step instead of the action hanging. `waki` has no
-/// timeout for the response itself, only for the connection.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// A server that does not answer fails the step instead of the action hanging: no connection,
+/// no first byte of the response, or a stall in the body, each within this time.
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The URL of the Import file option, a Value option (`betty-value`, JSON) that takes a file or
 /// text. A file arrives as `{"name": ..., "url": ...}` (the shape the native Send Mail step reads
@@ -65,7 +65,7 @@ fn check_url(url: &str) -> Result<&str, String> {
 /// `url` with the characters a URI may not contain percent-encoded: spaces, non-ASCII, control
 /// characters, double quotes, angle and curly brackets, backslash, caret, backtick and pipe. A file
 /// URL can hold the file name as it is (`files/My import.csv`); a browser and the ActionsJS step's
-/// `fetch` encode it, `waki` refuses it ("invalid uri character"). `%` and the reserved characters
+/// `fetch` encode it, the `http` crate under `wstd` refuses it ("invalid uri character"). `%` and the reserved characters
 /// (`/?#&=` and so on) are kept, so an already encoded URL does not change. A `%` that does not
 /// start an escape (`50% off.csv`) is encoded. A `#` or `?` in a file name cannot be told apart from
 /// a fragment or query, so it is kept.
@@ -119,26 +119,36 @@ fn is_downgrade(from: &str, to: &str) -> bool {
 
 /// The body of the file at `url`, following up to five redirects.
 pub fn download(url: &str) -> Result<Vec<u8>, String> {
+    wstd::runtime::block_on(fetch(url))
+}
+
+async fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    let mut client = Client::new();
+    client.set_connect_timeout(TIMEOUT);
+    client.set_first_byte_timeout(TIMEOUT);
+    client.set_between_bytes_timeout(TIMEOUT);
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
-        let response = Client::new()
-            .get(&encode(&current))
-            .connect_timeout(CONNECT_TIMEOUT)
-            .send()
-            .map_err(|error| {
+        let request = Request::get(encode(&current)).body(()).map_err(|error| {
             format!(
                 "Downloading the import file failed: {error}. Check that the URL is correct and reachable"
             )
         })?;
-        let status = response.status_code();
+        let response = client.send(request).await.map_err(|error| {
+            format!(
+                "Downloading the import file failed: {error}. Check that the URL is correct and reachable"
+            )
+        })?;
+        let status = response.status().as_u16();
         if (300..400).contains(&status) {
             let location = response
-                .header("location")
+                .headers()
+                .get("location")
                 .and_then(|value| value.to_str().ok())
                 .ok_or_else(|| {
                     format!("Downloading the import file failed: HTTP {status} without a Location")
                 })?;
-            let next = resolve(&current, location);
+            let next = resolve(&current, location.trim());
             if is_downgrade(&current, &next) {
                 return Err(String::from(
                     "Downloading the import file failed: an https URL redirected to an http URL, which is not followed",
@@ -158,18 +168,23 @@ pub fn download(url: &str) -> Result<Vec<u8>, String> {
                 "Downloading the import file failed with HTTP {status}. {check}"
             ));
         }
-        let length = response
-            .header("content-length")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.trim().parse::<u64>().ok());
-        if length.is_some_and(|length| length > MAX_FILE_BYTES as u64) {
+        let body = response.into_body();
+        if body
+            .content_length()
+            .is_some_and(|length| length > MAX_FILE_BYTES as u64)
+        {
             return Err(too_large());
         }
-        return read_body(MAX_FILE_BYTES, || {
-            response
-                .chunk(1024 * 1024)
-                .map_err(|error| format!("Reading the downloaded import file failed: {error}"))
-        });
+        let mut body = body.into_boxed_body();
+        let mut bytes = Vec::new();
+        while let Some(frame) = body.frame().await {
+            let frame = frame
+                .map_err(|error| format!("Reading the downloaded import file failed: {error}"))?;
+            if let Ok(chunk) = frame.into_data() {
+                append(&mut bytes, &chunk, MAX_FILE_BYTES)?;
+            }
+        }
+        return Ok(bytes);
     }
     Err(format!(
         "Downloading the import file failed: more than {MAX_REDIRECTS} redirects"
@@ -183,20 +198,14 @@ fn too_large() -> String {
     )
 }
 
-/// The body read chunk by chunk, an error as soon as it is larger than `limit` (a server can
-/// leave out the length, or send more than it says).
-fn read_body(
-    limit: usize,
-    mut next: impl FnMut() -> Result<Option<Vec<u8>>, String>,
-) -> Result<Vec<u8>, String> {
-    let mut body = Vec::new();
-    while let Some(chunk) = next()? {
-        body.extend_from_slice(&chunk);
-        if body.len() > limit {
-            return Err(too_large());
-        }
+/// Adds `chunk` to `body`, an error as soon as the body is larger than `limit` (a server can leave
+/// out the length, or send more than it says).
+fn append(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), String> {
+    if body.len() + chunk.len() > limit {
+        return Err(too_large());
     }
-    Ok(body)
+    body.extend_from_slice(chunk);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -205,12 +214,16 @@ mod tests {
 
     #[test]
     fn a_body_over_the_limit_is_refused() {
-        let chunks = || {
-            let mut chunks = vec![b"abc".to_vec(), b"def".to_vec()].into_iter();
-            move || Ok(chunks.next())
-        };
-        assert_eq!(read_body(6, chunks()).unwrap(), b"abcdef");
-        assert!(read_body(5, chunks()).unwrap_err().contains("larger than"));
+        let mut body = Vec::new();
+        append(&mut body, b"abc", 6).unwrap();
+        append(&mut body, b"def", 6).unwrap();
+        assert_eq!(body, b"abcdef");
+        let mut body = b"abc".to_vec();
+        assert!(
+            append(&mut body, b"def", 5)
+                .unwrap_err()
+                .contains("larger than")
+        );
     }
 
     #[test]

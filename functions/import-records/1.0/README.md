@@ -80,8 +80,8 @@ canvas yet: see "Tested on a canvas, and not yet".
   for files that are not valid UTF-8 (what Excel's "CSV (comma delimited)" writes on Windows).
   Quoted values may hold delimiters, quotes (`""`) and line breaks. Header names are trimmed. Rows
   with only empty values are skipped. Row numbers in errors are the line numbers in the file.
-- **Download:** files over 100 MB are refused. The connection times out after 30 seconds; a
-  server that connects but never sends the file is stopped only by the action's own time limit.
+- **Download:** files over 100 MB are refused. The download (over `wasi:http` with `wstd`) fails
+  when the server does not connect, does not start to answer, or stalls in the file for 30 seconds.
 - **Speed** (canvas, 2026-11-30): without deduplication, 50,000 rows in 12 seconds and 100,000 rows
   in about 24 seconds, in requests of 10,000 (50,000 rows took 25 seconds in requests of 500).
   With requests of 500, 5,000 rows with deduplication took 23 seconds; not measured again with
@@ -166,6 +166,10 @@ logging off, or with the URL as text, the response is fine. Seen on a canvas on 
 likely the platform's debug logging of the file value, not the step (see the learnings log).
 
 ## Tested on a canvas, and not yet
+
+The canvas runs below used the earlier download code on `waki`. The download now uses `wstd` (as
+pdf-merge, ZIP and UNZIP do) and has not run on a canvas yet; the component tests cover it with a
+stubbed `wasi:http`.
 
 Ran on a canvas (test app, 2026-11-26 to 2026-11-30):
 

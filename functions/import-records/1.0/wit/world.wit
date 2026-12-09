@@ -71,7 +71,6 @@ interface import-records {
 world import-records-world {
     import betty-blocks-types:data-api/data-api@3.0.0;
     import betty-blocks-types:types/types@3.0.0;
-    import wasi:http/outgoing-handler@0.2.6;
 
     export import-records;
 }

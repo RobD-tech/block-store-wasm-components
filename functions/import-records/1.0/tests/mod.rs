@@ -30,6 +30,20 @@ fn helper_context() -> HelperContext {
     }
 }
 
+/// Answers every request with `status` and `body`. The request body is read first, as the pdf-merge
+/// tests do: with `wstd`, a stub that left it unread gave the component a connection reset.
+fn respond(status: u16, body: &'static str) -> wasmtime_testing_helper::http::HttpHandler {
+    Box::new(move |request, _config| {
+        Box::pin(async move {
+            request.into_body().await?;
+            Ok(hyper::Response::builder()
+                .status(status)
+                .body(hyper::body::Bytes::from(body))
+                .unwrap())
+        })
+    })
+}
+
 struct Run {
     result: Result<BettyFlatOutput, String>,
     requests: Vec<(String, Value)>,
@@ -42,10 +56,7 @@ fn run(status: u16, file: &'static str, deduplicate: bool, column_check: ColumnC
     let requests = Arc::new(Mutex::new(Vec::new()));
 
     let mut harness = bindings::harness();
-    harness.stub_http_handler(Ok(hyper::Response::builder()
-        .status(status)
-        .body(file)
-        .unwrap()));
+    harness.mock_http_handler(respond(status, file));
     let seen = Arc::clone(&requests);
     harness.mock(
         DATA_API,
@@ -182,10 +193,7 @@ fn a_column_mismatch_is_an_output_not_a_failure_and_nothing_is_written() {
 fn a_belongs_to_relation_is_looked_up_and_set_to_the_related_id() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut harness = bindings::harness();
-    harness.stub_http_handler(Ok(hyper::Response::builder()
-        .status(200)
-        .body("Name;Department\nAnn;Services\n")
-        .unwrap()));
+    harness.mock_http_handler(respond(200, "Name;Department\nAnn;Services\n"));
     let seen = Arc::clone(&requests);
     harness.mock(
         DATA_API,

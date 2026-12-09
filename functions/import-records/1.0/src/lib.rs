@@ -1,19 +1,5 @@
-// `waki` links against the official `wasi` crate's own generated bindings for `wasi:http`, so
-// these bindings reuse those types (via `with:`) instead of generating a second, incompatible copy
-// (the pattern of exchange-code-for-tokens and the native HTTP step).
 mod bindings {
-    wit_bindgen::generate!({
-        world: "import-records-world",
-        with: {
-            "wasi:io/streams@0.2.6": ::wasi::io::streams,
-            "wasi:io/error@0.2.6": ::wasi::io::error,
-            "wasi:clocks/monotonic-clock@0.2.6": ::wasi::clocks::monotonic_clock,
-            "wasi:io/poll@0.2.6": ::wasi::io::poll,
-            "wasi:http/types@0.2.6": ::wasi::http::types,
-            "wasi:http/outgoing-handler@0.2.6": ::wasi::http::outgoing_handler,
-        },
-        generate_all,
-    });
+    wit_bindgen::generate!({ generate_all });
 
     use crate::ImportRecords;
     export!(ImportRecords);
